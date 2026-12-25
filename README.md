@@ -82,7 +82,7 @@ Settings has three presets:
 - OpenAI: `https://api.openai.com/v1`, model `gpt-6.2-sol`. Leave the key blank to use `OPENAI_API_KEY`, or type a key in the password field. The model field stays editable. Ask GM tool turns on this endpoint use the Responses API; turns without tools stay on Chat Completions.
 - OpenAI-compatible: `http://127.0.0.1:11434/v1` for a local server. A key is optional.
 
-**Test** checks the `/models` endpoint. **Ask GM** sends the action as a `[Play]` turn.
+**Test** checks the `/models` endpoint. **Ask GM** sends the action as a `[Play]` turn. If the action needs a check, the model declares it, the engine rolls and settles the result, the desk shows that settled roll, and only then is the story written. The story call sees public text and the settled result. Game Master notes, hidden people, and GM-private log lines stay off the story call; the GM seat can still read them on the desk. The model does not roll or do the arithmetic.
 
 Choose **Model-initiated tools** for models verified to use lookup tools reliably, or **App-retrieved context** for models that cannot initiate tool calls. Existing configurations default to Model-initiated tools.
 
