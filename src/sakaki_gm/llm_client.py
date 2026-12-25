@@ -53,6 +53,7 @@ def complete(
     model_profiles=None,
     scratch=None,
     assist_mode: str | None = None,
+    lookup: bool = True,
 ) -> str:
     model = str(settings.get("model") or "").strip()
     base_url = str(settings.get("base_url") or "").strip()
@@ -70,7 +71,9 @@ def complete(
     # Official OpenAI GPT-6.2 rejects temperature / top_p and reasoning none.
     # Qwen extra_body flags stay on SpaceXAI and local servers only.
     extra_body = None if official_openai else (chat_extra_body(settings) or None)
-    if tool_db_path is None:
+    if tool_db_path is None or not lookup:
+        # Story calls and other public turns skip document lookup so GM notes
+        # and hidden people cannot enter the narration prompt.
         return _complete_json(
             create, model, messages, extra_body=extra_body
         )
