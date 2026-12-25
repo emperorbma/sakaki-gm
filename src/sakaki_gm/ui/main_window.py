@@ -22,8 +22,11 @@ from sakaki_gm.campaigns import (
 )  # campaign_name used for session campaign switches
 from sakaki_gm.db import get_db
 from sakaki_gm.ask_turn import (
+    acting_character_name,
+    bind_story_writes_to_actor,
     build_check_messages,
     build_story_messages,
+    check_belongs_to_actor,
     parse_check_declaration,
     seat_is_gm,
     story_proposals_without_checks,
@@ -1231,6 +1234,20 @@ class MainWindow:
         declaration = parse_check_declaration(reply)
         settled = None
         gm_seat = normalize_desk_mode(self.desk_mode_var.get()) == "gm"
+        action = getattr(self, "_pending_ask_action", "") or ""
+        seat_id = getattr(self, "_pending_ask_seat_id", None)
+        actor_name = acting_character_name(self.db, action, seat_id=seat_id)
+        if declaration.need_check and declaration.proposal:
+            if not check_belongs_to_actor(declaration.proposal, actor_name):
+                named = declaration.proposal.get("character") or "someone else"
+                self.log_panel.add_entry(
+                    "System",
+                    f"Check named {named}, not the acting character "
+                    f"{actor_name or 'unknown'}. Check skipped.",
+                )
+                declaration = parse_check_declaration(
+                    '{"need_check": false, "check": null}'
+                )
         if declaration.need_check and declaration.proposal:
             summary = proposal_summary_lines([declaration.proposal])
             body = "\n".join(f"• {line}" for line in summary)
@@ -1392,12 +1409,26 @@ class MainWindow:
             else:
                 self.log_panel.add_entry("System", "Muse mode: narration only")
             return
-        if parsed.updates:
-            for line in apply_updates(self.db, parsed.updates):
+        action = getattr(self, "_pending_ask_action", "") or ""
+        seat_id = getattr(self, "_pending_ask_seat_id", None)
+        actor_name = acting_character_name(self.db, action, seat_id=seat_id)
+        kept_updates, bound_proposals, held_proposals, held_lines = (
+            bind_story_writes_to_actor(
+                self.db, parsed.updates, parsed.proposals, actor_name
+            )
+        )
+        for line in held_lines:
+            self.log_panel.add_entry("System", line)
+        if kept_updates:
+            for line in apply_updates(self.db, kept_updates):
                 self.log_panel.add_entry("System", line)
         else:
             self.log_panel.add_entry("System", "No state updates in the reply")
-        kept, ignored = story_proposals_without_checks(parsed.proposals)
+        review = list(bound_proposals)
+        desk = self._desk_seat()
+        if held_proposals and desk is not None and desk.get("role") == "gm":
+            review.extend(held_proposals)
+        kept, ignored = story_proposals_without_checks(review)
         if ignored:
             self.log_panel.add_entry(
                 "System",

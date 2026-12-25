@@ -11,6 +11,7 @@ import json
 from dataclasses import dataclass, field
 
 from sakaki_gm.gm import (
+    _gm_focus_log_anchor_id,
     _recent_log,
     _scene_user_message,
     _select_acting_character,
@@ -45,6 +46,8 @@ fill check:
 check is skill, ability, or attack. skill needs skill+dc; ability needs
 ability+dc; attack needs item_object_id (owned weapon copy or archetype) and
 ac (or dc), optional proficient/advantage/disadvantage.
+The check belongs to the acting character named in the scene. Do not name
+anyone else on the check.
 Do not narrate the outcome. Do not roll a die. Do not add bonuses or damage.
 The app rolls and scores the check from bottle stats after this reply.
 Never echo app or prompt bookkeeping (seat, desk, controller, operator, muse,
@@ -70,12 +73,17 @@ STORY_CONTRACT = """Reply with one JSON object and no other text:
   ]
 }
 Use the exact character names as keys. Omit a character to leave them unchanged.
+Updates and proposals may name only the acting character. A write that names
+anyone else is refused.
 Hit points are hp_current and hp_max. For world.events, a string is appended and a list replaces the log.
 cited_record_ids lists scratch record_id values you relied on; use [] if none.
 proposals are suggested writes that need approval; never put them inside updates.
 Supported proposal ops: spend_use, inventory_add, inventory_update, inventory_remove,
 note_append, link_create (located_at or contains only).
 Do not propose roll_check. Any needed check was already settled by the app.
+The acting character is named in the user message. Tell this turn from that
+character's action. Do not speak, decide, or feel for other player characters.
+Other people may react.
 If SETTLED RESULT is present, narrate that hit, miss, success, failure, and
 damage. Do not describe a different outcome. Do not roll or recompute the die.
 If no check was settled, do not invent a die roll, hit, miss, or damage number.
@@ -201,14 +209,14 @@ def build_public_scene_pack(db, action: str, *, seat_id: int | None = None) -> d
     scene = build_scene_pack(db, action, seat_id=seat_id)
     visible = public_character_ids(db, seat_id=seat_id)
     acting = _select_acting_character(db, action, seat_id=seat_id)
+    from sakaki_gm.seat_db import get_seat
+
+    seat = get_seat(db, seat_id) if seat_id is not None else None
     acting_payload = None
     if acting is not None and int(acting["id"]) in visible:
         acting_payload = _short_character_payload(db, acting, action)
     elif acting is not None:
-        # Named hidden person stays hidden; keep the seated actor as the lens.
-        from sakaki_gm.seat_db import get_seat
-
-        seat = get_seat(db, seat_id) if seat_id is not None else None
+        # Hidden actor stays hidden; keep the seated character as the lens.
         bound_id = seat.get("character_id") if seat else None
         if bound_id is not None:
             bound = _character_row_by_id(db, int(bound_id))
@@ -224,6 +232,14 @@ def build_public_scene_pack(db, action: str, *, seat_id: int | None = None) -> d
             ).fetchone()
         if row is not None and int(row["id"]) in visible:
             companions.append(companion)
+    after_log_id = None
+    if (
+        seat is not None
+        and seat.get("role") == "gm"
+        and seat.get("character_id") is not None
+        and acting is not None
+    ):
+        after_log_id = _gm_focus_log_anchor_id(db, acting["name"])
     pack = {
         "acting_character": acting_payload,
         "visible_people": public_people(db, action, seat_id=seat_id),
@@ -231,7 +247,9 @@ def build_public_scene_pack(db, action: str, *, seat_id: int | None = None) -> d
         "location_text": scene.get("location_text"),
         "place": scene.get("place"),
         "routes": scene.get("routes") or [],
-        "recent_log": _recent_log(db, 6, include_gm_private=False),
+        "recent_log": _recent_log(
+            db, 6, include_gm_private=False, after_log_id=after_log_id
+        ),
     }
     if scene.get("table_focus"):
         pack["table_focus"] = scene["table_focus"]
@@ -257,6 +275,119 @@ def _played(action: str) -> str:
     return played
 
 
+def acting_character_row(db, action: str, *, seat_id: int | None = None):
+    """Acting character for this Ask: seat bound character or GM control."""
+    return _select_acting_character(db, action, seat_id=seat_id)
+
+
+def acting_character_name(
+    db, action: str, *, seat_id: int | None = None
+) -> str | None:
+    row = acting_character_row(db, action, seat_id=seat_id)
+    if row is None:
+        return None
+    name = (row["name"] or "").strip()
+    return name or None
+
+
+def who_acts_lines(actor_name: str | None) -> list[str]:
+    """Plain-language actor lines for the story call. No bookkeeping words."""
+    name = (actor_name or "").strip() or "the acting character"
+    return [
+        f"ACTION BY {name}",
+        f"{name} is the acting character. Tell this turn from {name}'s action.",
+        "Do not speak, decide, or feel for other player characters. "
+        "Other people may react.",
+        "Follow the settled result. Do not invent a different outcome.",
+    ]
+
+
+def check_belongs_to_actor(proposal: dict | None, actor_name: str | None) -> bool:
+    if not proposal or not actor_name:
+        return False
+    named = (proposal.get("character") or "").strip()
+    return bool(named) and named == actor_name
+
+
+def _character_object_ids(db) -> dict[str, str]:
+    rows = db.execute(
+        "SELECT name, object_id FROM characters WHERE object_id IS NOT NULL"
+    ).fetchall()
+    return {
+        str(row["object_id"]): str(row["name"])
+        for row in rows
+        if row["object_id"] and row["name"]
+    }
+
+
+def bind_story_writes_to_actor(
+    db,
+    updates: dict | None,
+    proposals: list[dict] | None,
+    actor_name: str | None,
+) -> tuple[dict | None, list[dict], list[dict], list[str]]:
+    """Keep story writes on the acting character. Hold others for the GM.
+
+    Returns ``(kept_updates, kept_proposals, held_proposals, held_lines)``.
+    Character updates that name anyone else are not applied. Character-scoped
+    proposals that name anyone else are held for the Game Master.
+    """
+    held_lines: list[str] = []
+    held_proposals: list[dict] = []
+    actor = (actor_name or "").strip()
+    kept_updates = None
+    if isinstance(updates, dict):
+        kept_updates = dict(updates)
+        characters = updates.get("characters")
+        if isinstance(characters, dict):
+            kept_characters = {}
+            for name, patch in characters.items():
+                label = str(name)
+                if actor and label == actor:
+                    kept_characters[label] = patch
+                    continue
+                held_lines.append(
+                    f"Held story update for {label}: only {actor or 'the acting character'} "
+                    "may change this turn. The Game Master can apply it."
+                )
+            if kept_characters:
+                kept_updates["characters"] = kept_characters
+            else:
+                kept_updates.pop("characters", None)
+        if not kept_updates:
+            kept_updates = None
+
+    object_owners = _character_object_ids(db)
+    kept_proposals: list[dict] = []
+    for proposal in proposals or []:
+        named = (proposal.get("character") or "").strip()
+        if named and (not actor or named != actor):
+            held_proposals.append(proposal)
+            held_lines.append(
+                f"Held story proposal {proposal.get('op')}: names {named}, "
+                f"not {actor or 'the acting character'}. "
+                "The Game Master can apply it."
+            )
+            continue
+        if proposal.get("op") == "link_create":
+            other = None
+            for key in ("from_object_id", "to_object_id"):
+                owner = object_owners.get(str(proposal.get(key) or ""))
+                if owner and (not actor or owner != actor):
+                    other = owner
+                    break
+            if other:
+                held_proposals.append(proposal)
+                held_lines.append(
+                    f"Held story proposal link_create: names {other}, "
+                    f"not {actor or 'the acting character'}. "
+                    "The Game Master can apply it."
+                )
+                continue
+        kept_proposals.append(proposal)
+    return kept_updates, kept_proposals, held_proposals, held_lines
+
+
 def build_check_messages(
     db, action: str, *, seat_id: int | None = None
 ) -> tuple[str, str]:
@@ -272,14 +403,20 @@ def build_check_messages(
         )
         return system, user
     pack = build_public_scene_pack(db, action, seat_id=seat_id)
+    actor_name = None
+    acting = pack.get("acting_character") or {}
+    if isinstance(acting, dict):
+        actor_name = acting.get("name")
     user = "\n".join([
         "PUBLIC SCENE",
         json.dumps(pack, ensure_ascii=False),
         "",
+        f"ACTION BY {actor_name or 'the acting character'}",
         "PLAYER ACTION",
         played,
         "",
         "This call only decides whether a check is needed. "
+        "The check belongs to the acting character. "
         "Do not narrate. Do not roll.",
     ])
     return system, user
@@ -324,11 +461,19 @@ def build_story_messages(
     system = _system_prompt(db, STORY_CONTRACT)
     played = _played(action)
     pack = build_public_scene_pack(db, action, seat_id=seat_id)
+    actor_name = None
+    acting = pack.get("acting_character") or {}
+    if isinstance(acting, dict):
+        actor_name = acting.get("name")
+    if not actor_name:
+        actor_name = acting_character_name(db, action, seat_id=seat_id)
     parts = [
         "PUBLIC SCENE",
         json.dumps(pack, ensure_ascii=False),
         "",
     ]
+    parts.extend(who_acts_lines(actor_name))
+    parts.append("")
     story_settled = settled_result_for_story(settled)
     if story_settled is not None:
         parts.extend([
@@ -441,7 +586,20 @@ def run_ask_turn(
         scratch=scratch,
     )
     declaration = parse_check_declaration(result.check_reply)
+    actor_name = acting_character_name(db, action, seat_id=seat_id)
     settled = None
+    if declaration.need_check and declaration.proposal:
+        if not check_belongs_to_actor(declaration.proposal, actor_name):
+            named = declaration.proposal.get("character") or "someone else"
+            result.log_lines.append((
+                "System",
+                f"Check named {named}, not the acting character "
+                f"{actor_name or 'unknown'}. Check skipped.",
+                "gm",
+            ))
+            declaration = CheckDeclaration(
+                need_check=False, raw=declaration.raw
+            )
     if declaration.need_check and declaration.proposal:
         approved = True
         if confirm_check is not None:
