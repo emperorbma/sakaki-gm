@@ -41,3 +41,5 @@ The story call does not receive:
 The GM seat can still read notes, hidden people, and the playbook on the desk. The GM check-declaration call may still use the GM scene and lookup tools so a check can be judged. Player check calls use the public scene.
 
 A muse still cannot write the bottle. Inventory and other approved writes stay on the existing proposal path.
+
+The Game Master may consult the Referee before Ask GM, or skip that consult. The consult is a suggestion only. Binding note: `docs/referee-consult.md`.
