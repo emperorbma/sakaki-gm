@@ -532,6 +532,15 @@ def desk_mode(cfg: dict | None = None) -> str:
     return desk_mode_from_config(cfg)
 
 
+def official_openai_endpoint(settings: dict | None) -> bool:
+    """True for the official OpenAI preset or ``https://api.openai.com/v1``."""
+    if not isinstance(settings, dict):
+        return False
+    provider = str(settings.get("provider") or "").strip().casefold()
+    base_url = str(settings.get("base_url") or "").strip().rstrip("/").casefold()
+    return provider == "openai" or base_url == "https://api.openai.com/v1"
+
+
 def model_profile_key(settings: dict) -> str:
     """Return a stable key for capabilities assigned to a model endpoint."""
     return json.dumps(
@@ -632,11 +641,7 @@ def resolve_ask_gm_mode(
     caps = set(model_capabilities(settings, profiles))
     provider = str(settings.get("provider") or "").strip().casefold()
     required = {"tool_use", "structured_json"}
-    base_url = str(settings.get("base_url") or "").strip().rstrip("/").casefold()
-    official_openai = (
-        provider == "openai"
-        or base_url == "https://api.openai.com/v1"
-    )
+    official_openai = official_openai_endpoint(settings)
 
     if provider == "openai_compatible" and not official_openai:
         # Weak/local default: app retrieves unless this exact model was labeled.

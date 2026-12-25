@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+from sakaki_gm.db import get_db
+from sakaki_gm.llm_client import complete
 from sakaki_gm.llm_config import (
     DEFAULT_CONFIG,
     PRESETS,
@@ -140,3 +142,121 @@ def test_resolve_ask_gm_mode_gates_openai_as_strong():
     assert resolve_ask_gm_mode(local, {}) == "context"
     # Official OpenAI URL is strong even if an older row still says compatible.
     assert resolve_ask_gm_mode(mislabeled_official, {}) == "tools"
+
+
+def _openai_settings(**overrides):
+    settings = {
+        "provider": "openai",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-6.2-sol",
+        "api_key": "test",
+        "rag_mode": "tools",
+        "thinking": "off",
+    }
+    settings.update(overrides)
+    return settings
+
+
+def _assert_openai_safe_kwargs(kwargs):
+    assert "temperature" not in kwargs
+    assert "top_p" not in kwargs
+    assert kwargs.get("reasoning_effort") != "none"
+    reasoning = kwargs.get("reasoning")
+    if isinstance(reasoning, dict):
+        assert reasoning.get("effort") != "none"
+    extra = kwargs.get("extra_body") or {}
+    assert extra.get("enable_thinking") is not False
+    assert "reasoning_effort" not in extra or extra.get("reasoning_effort") != "none"
+
+
+def test_openai_no_tool_turn_stays_on_chat_completions():
+    calls = []
+
+    class Message:
+        content = '{"narration": "The hall is quiet.", "updates": {}}'
+
+    class Choice:
+        message = Message()
+
+    class Response:
+        choices = [Choice()]
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        _assert_openai_safe_kwargs(kwargs)
+        assert "messages" in kwargs
+        assert "tools" not in kwargs
+        return Response()
+
+    def respond(**kwargs):
+        raise AssertionError("no-tool OpenAI turns should stay on Chat Completions")
+
+    reply = complete(
+        _openai_settings(),
+        "system",
+        "Do not change campaign state.",
+        create=create,
+        respond=respond,
+    )
+    assert "hall is quiet" in reply
+    assert len(calls) == 1
+    assert calls[0]["model"] == "gpt-6.2-sol"
+
+
+def test_openai_tool_turn_uses_responses_api(tmp_path):
+    db_path = tmp_path / "campaign.db"
+    db = get_db(db_path)
+    db.execute(
+        "INSERT INTO notes (title, content) VALUES (?, ?)",
+        ("Crown", "The lunar crown is silver."),
+    )
+    db.commit()
+    db.close()
+    responses_calls = []
+
+    def create(**kwargs):
+        raise AssertionError("OpenAI tool turns must not use Chat Completions")
+
+    def respond(**kwargs):
+        responses_calls.append(kwargs)
+        _assert_openai_safe_kwargs(kwargs)
+        assert kwargs["model"] == "gpt-6.2-sol"
+        assert "tools" in kwargs
+        assert kwargs["tools"][0]["type"] == "function"
+        assert "name" in kwargs["tools"][0]
+        assert "function" not in kwargs["tools"][0]
+        if len(responses_calls) == 1:
+            assert "scratch context_id" in kwargs["instructions"]
+            return {
+                "id": "resp_1",
+                "output": [{
+                    "type": "function_call",
+                    "call_id": "call_1",
+                    "name": "search_documents",
+                    "arguments": '{"query":"lunar crown"}',
+                }],
+            }
+        outputs = [
+            item for item in kwargs["input"]
+            if item.get("type") == "function_call_output"
+        ]
+        assert outputs
+        payload = json.loads(outputs[0]["output"])
+        assert payload["documents"][0]["record_id"].startswith("document:")
+        assert "silver" in outputs[0]["output"]
+        return {
+            "output_text": '{"narration":"Silver light.","updates":{}}',
+            "output": [],
+        }
+
+    reply = complete(
+        _openai_settings(),
+        "system",
+        "Look up the crown. Do not change campaign state.",
+        create=create,
+        respond=respond,
+        tool_db_path=db_path,
+        model_profiles={},
+    )
+    assert "Silver light" in reply
+    assert len(responses_calls) == 2
