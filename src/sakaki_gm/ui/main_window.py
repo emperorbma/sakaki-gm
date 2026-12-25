@@ -234,7 +234,9 @@ class MainWindow:
         self.characters_module = CharactersModule(self.notebook, self.db, self)
         self.world_module = WorldModule(self.notebook, self.db)
         self.documents_module = DocumentsModule(self.notebook, self.db)
-        self.geography_module = GeographyModule(self.notebook, self.db)
+        self.geography_module = GeographyModule(
+            self.notebook, self.db, db_path=self.db_path
+        )
         self.items_module = ItemsModule(self.notebook, self.db)
         self.quests_module = QuestsModule(self.notebook, self.db)
         self.actors_module = ActorsModule(self.notebook, self.db)
@@ -619,7 +621,7 @@ class MainWindow:
         self.characters_module.set_db(new_db)
         self.world_module.set_db(new_db)
         self.documents_module.set_db(new_db)
-        self.geography_module.set_db(new_db)
+        self.geography_module.set_db(new_db, db_path=self.db_path)
         self.items_module.set_db(new_db)
         self.quests_module.set_db(new_db)
         self.actors_module.set_db(new_db)
@@ -729,7 +731,7 @@ class MainWindow:
         self.characters_module.set_db(self.db)
         self.world_module.set_db(self.db)
         self.documents_module.set_db(self.db)
-        self.geography_module.set_db(self.db)
+        self.geography_module.set_db(self.db, db_path=self.db_path)
         self.items_module.set_db(self.db)
         self.quests_module.set_db(self.db)
         self.actors_module.set_db(self.db)
