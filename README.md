@@ -86,6 +86,8 @@ Settings has three presets:
 
 **Test** checks the `/models` endpoint. **Ask GM** sends the action as a `[Play]` turn. If the action needs a check, the model declares it, the engine rolls and settles the result, the desk shows that settled roll, and only then is the story written. The story call sees public text and the settled result. Game Master notes, hidden people, and GM-private log lines stay off the story call; the GM seat can still read them on the desk. The model does not roll or do the arithmetic.
 
+The GM seat also has **Consult Referee**. That consult is optional: it suggests whether the action looks possible, which checks the dice might settle, a difficulty word, and a short ruling. It does not roll, write the bottle, or tell the story. Ask GM without consulting skips it. Bots can invoke the same consult with `python -m sakaki_gm consult-referee --campaign PATH --action "…"`. See `docs/referee-consult.md`.
+
 Choose **Model-initiated tools** for models verified to use lookup tools reliably, or **App-retrieved context** for models that cannot initiate tool calls. Existing configurations default to Model-initiated tools.
 
 Settings also provides user-declared per-model capability labels for **Chat**, **Query decomposition**, **Tool use**, **Structured JSON**, and **Vision**. Labels are saved per provider, endpoint, and model. **Test capabilities** runs isolated probes for the selected model, including a generated image and a tool round-trip with a fixed sandbox result; it does not access campaign data or change the labels. Results are informational and should be treated as evidence from one run, not a guarantee or automatic routing policy.

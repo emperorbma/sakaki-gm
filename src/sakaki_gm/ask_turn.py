@@ -474,12 +474,27 @@ def build_story_messages(
     ]
     parts.extend(who_acts_lines(actor_name))
     parts.append("")
-    story_settled = settled_result_for_story(settled)
-    if story_settled is not None:
+    settled_items = settled if isinstance(settled, list) else (
+        [settled] if settled else []
+    )
+    story_settled = [
+        item for item in (
+            settled_result_for_story(entry) for entry in settled_items
+        ) if item is not None
+    ]
+    if len(story_settled) == 1:
         parts.extend([
             "SETTLED RESULT",
-            json.dumps(story_settled, ensure_ascii=False),
+            json.dumps(story_settled[0], ensure_ascii=False),
             "Narrate this settled result. Do not change the hit, miss, "
+            "success, failure, or damage.",
+            "",
+        ])
+    elif story_settled:
+        parts.extend([
+            "SETTLED RESULTS",
+            json.dumps(story_settled, ensure_ascii=False),
+            "Narrate these settled results. Do not change the hit, miss, "
             "success, failure, or damage.",
             "",
         ])
