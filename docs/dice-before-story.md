@@ -17,10 +17,19 @@ If the story is held or the model call fails, the settled roll stays on the char
 
 ## Secret split
 
+The acting character is the seat's bound character, or the character the GM
+seat currently controls. Naming another person in the action does not switch
+who acts.
+
 The story call receives:
 
 - Public scene text: acting character, visible people, place, routes, table log
+- A plain line that names who acts. The story must not speak, decide, or feel
+  for other player characters. Other people may react.
 - The settled result (die, bonus, total, success or failure, damage). The DC stays with the GM.
+
+Story updates and proposals that name a character other than the actor are
+held for the Game Master. They do not change another player's sheet.
 
 The story call does not receive:
 

@@ -159,11 +159,11 @@ def build_messages(
     acting character short state, place plus routes, and a short log tail.
     Clipboard copy keeps the full bottle dump when the flag is True.
 
-    ``seat_id`` selects whose bound PC is the acting character when the action
-    does not name someone (multi-player: each player seat owns a character_id;
-    GM temporary lease uses the GM seat's character_id). Pass the *desk* seat,
-    not the shared campaign ``active_seat_id``, so multi-window tables keep
-    each Ask lens on the correct controller.
+    ``seat_id`` selects the acting character: the desk seat's bound character,
+    or the character the GM seat currently controls. Naming another person in
+    the action does not change who acts. Pass the *desk* seat, not the shared
+    campaign ``active_seat_id``, so multi-window tables keep each Ask lens on
+    the correct controller.
     """
     played = action.strip()
     if not played.startswith("[Play]"):
@@ -670,6 +670,11 @@ def note_gm_ask_for_actors(
 def _select_acting_character(
     db, action: str, *, seat_id: int | None = None
 ):
+    """Who acts this Ask: the seat's bound character, or the GM-controlled one.
+
+    ``action`` is unused for selection. Naming another person in the typed
+    line must not switch the actor.
+    """
     from sakaki_gm.campaign_roles import (
         campaign_role_tokens,
         is_playerish_campaign_role,
@@ -683,13 +688,9 @@ def _select_acting_character(
     if not rows:
         return None
     by_id = {int(row["id"]): row for row in rows}
-    action_cf = (action or "").casefold()
-    for row in rows:
-        name = (row["name"] or "").strip()
-        if len(name) >= 2 and name.casefold() in action_cf:
-            return row
 
-    # Multi-player: the seated controller's bound character is the default lens.
+    # Multi-player: the seated controller's bound character is the lens.
+    # GM temporary control stores that character on the GM seat.
     bound_id = None
     seat = get_seat(db, seat_id) if seat_id is not None else None
     if seat is None:
@@ -702,7 +703,7 @@ def _select_acting_character(
         if bound_id in by_id:
             return by_id[bound_id]
 
-    # Prefer an explicit protagonist, then any other playerish role.
+    # Unbound desk: prefer an explicit protagonist, then any other playerish role.
     # Tokenize roles so "pc" does not match inside "NPC".
     protagonists = [
         row
