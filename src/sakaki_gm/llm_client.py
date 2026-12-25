@@ -1,4 +1,4 @@
-# llm_client.py — OpenAI-compatible chat for SpaceXAI and local servers
+# llm_client.py — OpenAI-compatible chat for SpaceXAI, OpenAI, and local servers
 import json
 import re
 import sqlite3

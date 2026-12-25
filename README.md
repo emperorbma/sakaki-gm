@@ -76,9 +76,10 @@ The **Geography** tab is a query view over objects classified with geographic ki
 
 ## Model
 
-Settings has two presets:
+Settings has three presets:
 
 - SpaceXAI: `https://api.x.ai/v1`, model `grok-4.7`. Leave the key blank to use `XAI_API_KEY`, or type a key in the password field.
+- OpenAI: `https://api.openai.com/v1`, model `gpt-6.2-sol`. Leave the key blank to use `OPENAI_API_KEY`, or type a key in the password field. The model field stays editable.
 - OpenAI-compatible: `http://127.0.0.1:11434/v1` for a local server. A key is optional.
 
 **Test** checks the `/models` endpoint. **Ask GM** sends the action as a `[Play]` turn.

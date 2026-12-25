@@ -15,6 +15,10 @@ PRESETS = {
         "base_url": "https://api.x.ai/v1",
         "model": "grok-4.7",
     },
+    "openai": {
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-6.2-sol",
+    },
     "openai_compatible": {
         "base_url": "http://127.0.0.1:11434/v1",
         "model": "",
@@ -568,10 +572,16 @@ def resolve_api_key(llm: dict) -> str:
     key = str(llm.get("api_key") or "").strip()
     if key:
         return key
+    provider = str(llm.get("provider") or "").strip()
+    if provider == "openai":
+        env = os.environ.get("OPENAI_API_KEY", "").strip()
+        if env:
+            return env
+        raise RuntimeError("Set OPENAI_API_KEY or enter an API key in Settings.")
     env = os.environ.get("XAI_API_KEY", "").strip()
     if env:
         return env
-    if llm.get("provider") == "openai_compatible":
+    if provider == "openai_compatible":
         return "local"
     raise RuntimeError("Set XAI_API_KEY or enter an API key in Settings.")
 
@@ -600,9 +610,10 @@ def resolve_ask_gm_mode(
     """Choose tools vs app-retrieved context from settings and capability labels.
 
     Local OpenAI-compatible endpoints stay on app-retrieved context unless both
-    tool_use and structured_json are labeled for that model. SpaceXAI/Grok may
-    use tools when the user selected that mode and either has no profile yet or
-    has both required labels. Missing labels never invent capability.
+    tool_use and structured_json are labeled for that model. SpaceXAI/Grok and
+    the official OpenAI endpoint may use tools when the user selected that mode
+    and either has no profile yet or has both required labels. Missing labels
+    never invent capability.
 
     Muse assist mode and an empty enabled-tool list always force context (no
     model-initiated RAG tools).
@@ -621,15 +632,21 @@ def resolve_ask_gm_mode(
     caps = set(model_capabilities(settings, profiles))
     provider = str(settings.get("provider") or "").strip().casefold()
     required = {"tool_use", "structured_json"}
+    base_url = str(settings.get("base_url") or "").strip().rstrip("/").casefold()
+    official_openai = (
+        provider == "openai"
+        or base_url == "https://api.openai.com/v1"
+    )
 
-    if provider == "openai_compatible":
+    if provider == "openai_compatible" and not official_openai:
         # Weak/local default: app retrieves unless this exact model was labeled.
         if required <= caps:
             return "tools"
         return "context"
 
-    # Strong providers (e.g. spacexai): honor tools when unlabeled (user choice)
-    # or when both tool labels are present; otherwise fall back to context.
+    # Strong providers (spacexai, openai / api.openai.com): honor tools when
+    # unlabeled (user choice) or when both tool labels are present; otherwise
+    # fall back to context.
     if not caps or required <= caps:
         return "tools"
     return "context"

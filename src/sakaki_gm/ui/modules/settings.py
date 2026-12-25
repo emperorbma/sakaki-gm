@@ -232,7 +232,6 @@ class SettingsModule:
             model_frame,
             textvariable=self.model,
             values=(),
-            state="readonly",
             width=39,
         )
         self.model_combo.pack(side=tk.LEFT)
@@ -247,7 +246,10 @@ class SettingsModule:
         )
         ttk.Label(
             llm,
-            text="Leave the key blank to use XAI_API_KEY. A local server does not need a key.",
+            text=(
+                "Leave the key blank to use XAI_API_KEY or OPENAI_API_KEY. "
+                "A local server does not need a key."
+            ),
         ).grid(row=12, column=1, sticky="w", padx=10)
 
         ttk.Label(llm, text="Campaign RAG").grid(
