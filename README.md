@@ -74,6 +74,8 @@ Use **Backup** in the campaign header to create a timestamped SQLite snapshot of
 
 The **Geography** tab is a query view over objects classified with geographic kinds such as region, settlement, area, or point. Objects remain part of a shared object graph and may have other relationships; the geography view does not constrain them to map-only links or grid/hex geometry. Entering a container through a `contains` relationship also offers an inferred exit to its parent when both objects are navigable; it is labeled as inferred rather than treated as a recorded route. Contained items do not automatically become navigable exits.
 
+After the GM opens one place, **Attach tile world…** copies an authored Tilewright folder that contains `world.jsonc` to `{bottle-stem}-maps/{object_id}/` beside the campaign file and stores a pointer in the bottle. **Detach** removes that pointer and deletes the copied folder. The original folder stays where it was. **Backup** still snapshots only the `.db` file. If a restore leaves a pointer whose sidecar files are gone, Geography shows **Tile world files missing**. A player seat sees known places only, and on a known place only whether a tile world is attached.
+
 ## Model
 
 Settings has three presets:
