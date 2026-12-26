@@ -61,8 +61,11 @@ CAMPAIGN_TOOLS = [
             "name": "search_objects",
             "description": (
                 "Search named campaign objects such as characters, items, "
-                "locations, containers, and other graph entities. A missing "
-                "search result does not establish that an object or person is absent."
+                "locations, containers, and other graph entities. A character "
+                "result includes current hit points and spent uses from the "
+                "sheet. An item result includes spent uses recorded against "
+                "that item. A missing search result does not establish that "
+                "an object or person is absent."
             ),
             "parameters": {
                 "type": "object",
@@ -88,9 +91,11 @@ CAMPAIGN_TOOLS = [
             "name": "inspect_object",
             "description": (
                 "Get one campaign object's description and its direct incoming "
-                "and outgoing graph relationships. Use an exact object ID from "
-                "search_objects or current state. Missing relationships mean "
-                "unknown, not impossible or absent."
+                "and outgoing graph relationships. A character lookup includes "
+                "current hit points and spent uses from the sheet. An item "
+                "lookup includes spent uses recorded against that item. Use an "
+                "exact object ID from search_objects or current state. Missing "
+                "relationships mean unknown, not impossible or absent."
             ),
             "parameters": {
                 "type": "object",
@@ -338,6 +343,9 @@ def search_objects(db, query, limit=5) -> list[dict]:
             result["recorded_locations"] = _recorded_locations(
                 db, result["object_id"]
             )
+            result.update(_character_sheet_state(db, result["object_id"]))
+        elif (result["object_type"] or "").casefold() == "item":
+            result["spent_uses"] = _spent_uses_for_item(db, result["object_id"])
         elif (
             (result["geography_kind"] or "").casefold()
             not in {"", "unspecified"}
@@ -376,6 +384,10 @@ def inspect_object(db, object_id) -> dict:
         "relationships": [],
         "location_inference": LOCATION_INFERENCE,
     }
+    if row["object_type"] == "character":
+        result.update(_character_sheet_state(db, object_id))
+    elif (row["object_type"] or "").casefold() == "item":
+        result["spent_uses"] = _spent_uses_for_item(db, object_id)
     for link in db.execute(
         """
         SELECT link.relation, link.from_object_id, source.name AS from_name,
@@ -434,6 +446,61 @@ def inspect_location(db, location_object_id) -> dict:
         "absence_of_link_proves_absence": False,
         "encounter_likelihood": "gm_adjudication",
     }
+
+
+def _character_sheet_state(db, character_object_id: str) -> dict:
+    """Current hit points and spent uses live on the sheet, not the object row."""
+    row = db.execute(
+        "SELECT data FROM characters WHERE object_id=?",
+        (character_object_id,),
+    ).fetchone()
+    if row is None:
+        return {}
+    try:
+        data = json.loads(row["data"])
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    spent = data.get("spent_uses")
+    if not isinstance(spent, list):
+        spent = []
+    hp_max = data.get("hp_max")
+    if hp_max is None:
+        hp_max = data.get("max_hp")
+    return {
+        "hp_current": data.get("hp_current"),
+        "hp_max": hp_max,
+        "spent_uses": spent,
+    }
+
+
+def _spent_uses_for_item(db, item_object_id: str) -> list[dict]:
+    """Spent uses live on character sheets; attach those that name this item."""
+    found = []
+    for row in db.execute(
+        "SELECT object_id, name, data FROM characters ORDER BY id"
+    ):
+        try:
+            data = json.loads(row["data"])
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        spent = data.get("spent_uses")
+        if not isinstance(spent, list):
+            continue
+        for entry in spent:
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("item_object_id") != item_object_id:
+                continue
+            found.append({
+                "character_object_id": row["object_id"],
+                "character_name": row["name"],
+                **entry,
+            })
+    return found
 
 
 def _recorded_locations(db, character_object_id: str) -> list[dict]:

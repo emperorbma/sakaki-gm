@@ -37,7 +37,7 @@ With that flag false, `build_messages` builds a **scene pack**: acting character
 
 Context mode calls `out_of_scene_lore_query` first. Only when the action names a character, object, note title, or quest outside the scene pack does it run `retrieve_campaign_context` and append `CAMPAIGN REFERENCE CONTEXT`. Otherwise it skips the lore pack.
 
-Tools mode adds a second system message and lets the model call `CAMPAIGN_TOOLS` for full document/object/location search. That remains the path for broad queries.
+Tools mode adds a second system message and lets the model call `CAMPAIGN_TOOLS` for full document/object/location search. That remains the path for broad queries. A character search or lookup also returns that person's current hit points and spent uses from the sheet. If table location is a place object id, the scene pack resolves that place.
 
 Clipboard copy uses `include_reference_material=True` and still dumps the larger bottle view. Leave that path alone unless asked.
 

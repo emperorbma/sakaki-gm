@@ -1666,6 +1666,8 @@ def test_inspect_location_distinguishes_recorded_presence_from_unknown(tmp_path)
         if item["object_id"] == f"character:{character_id}"
     )
     assert serina["recorded_locations"][0]["object_id"] == "ritual-hall"
+    assert serina["hp_current"] is None
+    assert serina["spent_uses"] == []
     ritual_hall = next(
         item for item in location_search["objects"]
         if item["object_id"] == "ritual-hall"
@@ -1674,6 +1676,102 @@ def test_inspect_location_distinguishes_recorded_presence_from_unknown(tmp_path)
     assert (
         character_search["location_inference"]["unlinked_presence"]
         == "unknown"
+    )
+    db.close()
+
+
+def test_character_search_and_inspect_include_sheet_hit_points_and_spent_uses(
+    tmp_path,
+):
+    db = get_db(tmp_path / "campaign.db")
+    character_id = create_character(
+        db,
+        "Serina",
+        {
+            "name": "Serina",
+            "hp_current": 7,
+            "hp_max": 11,
+            "spent_uses": [{
+                "use": "detect_magic",
+                "item_object_id": "catalog-item:4",
+            }],
+        },
+    )
+    object_id = f"character:{character_id}"
+
+    found = execute_campaign_tool(db, "search_objects", {"query": "Serina"})
+    inspected = execute_campaign_tool(
+        db, "inspect_object", {"object_id": object_id}
+    )
+
+    serina = next(
+        item for item in found["objects"] if item["object_id"] == object_id
+    )
+    assert serina["hp_current"] == 7
+    assert serina["hp_max"] == 11
+    assert serina["spent_uses"][0]["use"] == "detect_magic"
+    assert inspected["hp_current"] == 7
+    assert inspected["hp_max"] == 11
+    assert inspected["spent_uses"][0]["item_object_id"] == "catalog-item:4"
+
+    create_object(
+        db, "catalog-item:4", "Wand of Detect Magic", "item", "A slender wand."
+    )
+    item_search = execute_campaign_tool(
+        db, "search_objects", {"query": "Wand of Detect Magic"}
+    )
+    item_inspect = execute_campaign_tool(
+        db, "inspect_object", {"object_id": "catalog-item:4"}
+    )
+    wand = next(
+        item for item in item_search["objects"]
+        if item["object_id"] == "catalog-item:4"
+    )
+    assert wand["spent_uses"][0]["use"] == "detect_magic"
+    assert wand["spent_uses"][0]["character_name"] == "Serina"
+    assert item_inspect["spent_uses"][0]["character_object_id"] == object_id
+    db.close()
+
+
+def test_scene_pack_resolves_table_location_stored_as_place_id(tmp_path):
+    from sakaki_gm.gm import build_scene_pack
+
+    db = get_db(tmp_path / "campaign.db")
+    create_object(
+        db,
+        "academy-of-starlight-ritual-hall",
+        "Academy of Starlight Ritual Hall",
+        "location",
+        "Ritual chamber beneath the star-chart dome.",
+        geography_kind="room",
+    )
+    create_object(
+        db,
+        "academy-of-starlight",
+        "Academy of Starlight",
+        "location",
+        "The academy grounds.",
+        geography_kind="settlement",
+    )
+    create_object_link(
+        db,
+        "contains",
+        "academy-of-starlight",
+        "academy-of-starlight-ritual-hall",
+    )
+    db.execute(
+        "INSERT OR REPLACE INTO world (key, value) VALUES ('location', ?)",
+        ("academy-of-starlight-ritual-hall",),
+    )
+    db.commit()
+
+    scene = build_scene_pack(db, "I look around.")
+
+    assert scene["place"]["object_id"] == "academy-of-starlight-ritual-hall"
+    assert scene["place"]["name"] == "Academy of Starlight Ritual Hall"
+    assert any(
+        route["target_object_id"] == "academy-of-starlight"
+        for route in scene["routes"]
     )
     db.close()
 

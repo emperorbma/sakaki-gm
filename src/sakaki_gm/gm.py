@@ -992,10 +992,22 @@ def _label_mentioned_in_action(label_cf: str, action_cf: str) -> bool:
     return False
 
 
+def _looks_like_place(row) -> bool:
+    kind = (row.get("object_type") or "").casefold()
+    geography = (row.get("geography_kind") or "").casefold()
+    return kind in {"location", "room", "place"} or geography not in {
+        "",
+        "unspecified",
+    }
+
+
 def _resolve_location_object(db, location_text: str):
     text = (location_text or "").strip()
     if not text or text == "Unknown":
         return None
+    by_id = _place_object_by_id(db, text)
+    if by_id is not None and _looks_like_place(by_id):
+        return by_id
     loc = text.casefold()
     rows = db.execute(
         """
